@@ -1,9 +1,10 @@
-use std::mem::size_of;
+use core::mem::size_of;
 
-use phf::{phf_map, Map};
-use roead::aamp::ParameterIO;
+use phf::{Map, phf_map};
+use roead::aamp::borrow::ParameterIO;
 
 use super::cpp_classes::GParamList::*;
+use super::helpers;
 use crate::Endian;
 
 const OVERHEAD_WIIU: usize = 0xEC;
@@ -173,7 +174,9 @@ static OBJ_SIZES_NX: Map<&'static str, usize> = phf_map! {
 };
 
 pub fn parse_size(bytes: &[u8], endian: Endian) -> Option<u32> {
-    if bytes.len()  == 0 { return None; }
+    if bytes.is_empty() {
+        return None;
+    }
 
     let mut total_size = match endian {
         Endian::Big => OVERHEAD_WIIU,
@@ -185,10 +188,7 @@ pub fn parse_size(bytes: &[u8], endian: Endian) -> Option<u32> {
         Endian::Big => &OBJ_SIZES_WIIU,
         Endian::Little => &OBJ_SIZES_NX,
     };
-    let (
-        iter_size,
-        size_t,
-    );
+    let (iter_size, size_t);
     match endian {
         Endian::Big => {
             iter_size = super::ITER_CONST_WIIU;
@@ -204,18 +204,19 @@ pub fn parse_size(bytes: &[u8], endian: Endian) -> Option<u32> {
     //mObjects.allocBufferAssert(NumGParamListObjTypes, heap);
     // I dunno what else to say. I guess we just alloc pointers
     // for every damn thing.
-    total_size += 0x4F * size_t;
+    helpers::add_mul(&mut total_size, 0x4F, size_t)?;
 
     // This is a big hint, if I'm smart enough to figure out what it's
     // hinting at: iter_size works here, but there *is no iterator* in
     // the parse code. What is the connection, instead? addObj()?
     for (name, size) in (*obj_map).into_iter() {
-        if a.param_root.objects.get(*name).is_some() {
+        if a.param_root.get_object(*name).is_some() {
             // Don't add size_t here, because the buffer is of pointers,
             // which are trivially destructible
-            total_size += iter_size + size;
+            helpers::add(&mut total_size, iter_size)?;
+            helpers::add(&mut total_size, *size)?;
         }
     }
 
-    Some(total_size as u32)
+    u32::try_from(total_size).ok()
 }

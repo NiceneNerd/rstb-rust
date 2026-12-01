@@ -1,120 +1,153 @@
-use std::{
-    borrow::Borrow,
-    fmt::{Debug, Display},
-};
+//! A validated, allocation-free resource name used as a key in the RSTB name map.
+//!
+//! `ResourceName` stores up to 127 bytes inline using [`arrayvec::ArrayString`].
+//! Copying a `ResourceName` does not allocate. The 128-byte on-disk field needs
+//! one byte for the NUL terminator, so names are limited to 127 bytes.
 
-#[cfg(feature = "json")]
-use serde::{Deserialize, Serialize};
+use core::{borrow::Borrow, error::Error, fmt, str};
 
-/// A silly string class representing the key of an entry in an RSTB name map.
-/// Used for parsing convenience. Can be easily converted to `&str` or `String`.
-/// It is not recommended to ever use this type manually. There's no point, and
-/// it may panic in unexpected conditions.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(
-    feature = "json",
-    derive(Serialize, Deserialize),
-    serde(from = "&str", into = "String")
-)]
-pub struct FixedString {
-    raw: [u8; 128],
-    len: usize,
+use arrayvec::ArrayString;
+
+pub(crate) const MAX_NAME_LEN: usize = 127;
+
+/// Error constructing a [`ResourceName`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NameError {
+    /// The name was empty.
+    Empty,
+    /// The name exceeded 127 bytes.
+    TooLong,
+    /// The name contained a NUL byte.
+    ContainsNul,
+    /// The name was not valid UTF-8.
+    InvalidUtf8,
 }
 
-impl FixedString {
-    pub fn new(string: &str) -> Self {
-        let len = string.len();
-        if len > 128 {
-            panic!("RSTB strings are max 128 chars");
+impl fmt::Display for NameError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            NameError::Empty => f.write_str("name is empty"),
+            NameError::TooLong => f.write_str("name exceeds 127 bytes"),
+            NameError::ContainsNul => f.write_str("name contains NUL byte"),
+            NameError::InvalidUtf8 => f.write_str("name is not valid UTF-8"),
         }
-        let mut raw: [u8; 128] = [0; 128];
-        let (bufw, _) = raw.split_at_mut(len);
-        bufw.copy_from_slice(string.as_bytes());
-        Self { raw, len }
     }
+}
 
-    pub fn from_slice(slice: &[u8]) -> Self {
-        let len = slice
-            .iter()
-            .position(|c| *c == 0)
-            .expect("String not terminated");
-        if len == 0 {
-            panic!("Empty string");
+impl Error for NameError {}
+
+/// A validated resource name stored inline without allocation.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ResourceName {
+    inner: ArrayString<MAX_NAME_LEN>,
+}
+
+impl ResourceName {
+    /// Create a new validated name from a string slice.
+    ///
+    /// Returns an error if the name is empty, longer than 127 bytes,
+    /// or contains a NUL byte.
+    pub fn new(string: &str) -> Result<Self, NameError> {
+        let bytes = string.as_bytes();
+        if bytes.is_empty() {
+            return Err(NameError::Empty);
         }
-        let mut raw: [u8; 128] = [0; 128];
-        let (bufw, _) = raw.split_at_mut(len);
-        bufw.copy_from_slice(&slice[0..len]);
-        Self { raw, len }
+        if bytes.len() > MAX_NAME_LEN {
+            return Err(NameError::TooLong);
+        }
+        if bytes.contains(&0) {
+            return Err(NameError::ContainsNul);
+        }
+        let mut inner = ArrayString::new();
+        inner.push_str(string);
+        Ok(Self { inner })
     }
 
-    pub fn len(&self) -> usize {
-        self.len
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
+    /// Returns the name as a string slice.
     pub fn as_str(&self) -> &str {
-        let (string, _) = self.raw.split_at(self.len);
-        std::str::from_utf8(string).expect("Bad string")
+        self.inner.as_str()
     }
 
+    /// Returns the name as a byte slice.
     pub fn as_bytes(&self) -> &[u8] {
-        self.raw.split_at(self.len).0
+        self.inner.as_bytes()
     }
 
-    pub fn write<W: std::io::Write>(&self, writer: &mut W) -> std::io::Result<()> {
-        writer.write_all(&self.raw)?;
-        Ok(())
+    /// Returns the length of the name in bytes.
+    pub fn len(&self) -> usize {
+        self.inner.len()
     }
 
+    /// Returns true if the name is empty. Always false for a valid name.
+    pub fn is_empty(&self) -> bool {
+        self.inner.is_empty()
+    }
+
+    /// Returns the CRC32 checksum of the name.
     pub fn crc(&self) -> u32 {
         crate::CRC32.checksum(self.as_bytes())
     }
 }
 
-impl Borrow<str> for FixedString {
+impl fmt::Debug for ResourceName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ResourceName")
+            .field("name", &self.as_str())
+            .finish()
+    }
+}
+
+impl fmt::Display for ResourceName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl AsRef<str> for ResourceName {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl AsRef<[u8]> for ResourceName {
+    fn as_ref(&self) -> &[u8] {
+        self.as_bytes()
+    }
+}
+
+impl Borrow<str> for ResourceName {
     fn borrow(&self) -> &str {
         self.as_str()
     }
 }
 
-impl From<&str> for FixedString {
-    fn from(string: &str) -> Self {
+impl<'a> TryFrom<&'a str> for ResourceName {
+    type Error = NameError;
+
+    fn try_from(string: &'a str) -> Result<Self, Self::Error> {
         Self::new(string)
     }
 }
 
-impl From<FixedString> for String {
-    fn from(string: FixedString) -> Self {
-        string.as_str().to_owned()
+#[cfg(feature = "json")]
+impl serde::Serialize for ResourceName {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(self.as_str())
     }
 }
 
-#[allow(clippy::derivable_impls)]
-impl Default for FixedString {
-    fn default() -> Self {
-        Self {
-            raw: [0; 128],
-            len: 0,
-        }
-    }
-}
+#[cfg(feature = "json")]
+impl<'de> serde::Deserialize<'de> for ResourceName {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        use serde::de::Error as _;
 
-impl Display for FixedString {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.as_str())
-    }
-}
-
-impl Debug for FixedString {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "FixedString {{\n    raw: b\"{}\",\n    len: {},\n}}",
-            self.as_str(),
-            self.len
-        )
+        let string = <alloc::string::String as serde::Deserialize>::deserialize(deserializer)?;
+        Self::new(&string).map_err(D::Error::custom)
     }
 }

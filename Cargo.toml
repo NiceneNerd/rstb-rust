@@ -1,42 +1,74 @@
 [package]
 name = "rstb"
-version = "1.0.0"
+version = "2.0.0"
 description = "Rust library for manipulating Breath of the Wild's resource size table"
 documentation = "https://docs.rs/rstb"
 repository = "https://github.com/NiceneNerd/rstb-rust"
 readme = "README.md"
 keywords = ["Nintendo", "rstb", "Zelda", "botw", "gamedev"]
 categories = ["parsing", "game-development"]
-license = "MIT"
+license = "GPL-3.0-or-later"
 authors = ["Caleb Smith <c.smith@tuta.io>"]
-edition = "2021"
-rust-version = "1.80"
+edition = "2024"
+rust-version = "1.88"
 exclude = ["/test"]
 
 [package.metadata.docs.rs]
-features = ["json", "botw-data", "yaz0"]
+features = ["std", "yaz0", "calc", "json", "botw-data"]
 
 [dependencies]
 crc = "3.2"
-dirs2 = { version = "3" }
-include-flate = { version = "0.3.0", optional = true }
-glob = { version = "0.3.0" }
-phf = { version = "0.11", features = ["macros"] }
-roead = { git = "https://github.com/GingerAvalanche/roead.git", features = [
-    "aamp",
-    "yaz0",
-    "sarc",
-    "yaml"
-] }
-ryml = { git = "https://github.com/GingerAvalanche/ryml.git", branch = "no_std_io2", features = ["std"] }
-serde = { version = "1", optional = true, features = ["derive"] }
-serde_json = { version = "1", optional = true }
-thiserror = "1"
-yaz0 = { version = "0.3.0" }
+arrayvec = { version = "0.7", default-features = false }
+phf = { version = "0.11", optional = true, default-features = false, features = ["macros"] }
+roead = { version = "=2.1.1", optional = true, default-features = false }
+thiserror = { version = "2", default-features = false }
+serde = { version = "1", optional = true, default-features = false, features = ["derive", "alloc"] }
+serde_json = { version = "1", optional = true, default-features = false, features = ["alloc"] }
+
+[build-dependencies]
+serde_json = "1"
+crc = "3.2"
+ryml = "=0.4.0"
 
 [dev-dependencies]
 all_asserts = "2.3.0"
+dirs2 = { version = "3" }
+glob = { version = "0.3" }
+ryml = "=0.4.0"
 
 [features]
-json = ["serde", "serde_json"]
-botw-data = ["include-flate", "json"]
+default = ["std", "yaz0", "calc"]
+
+std = [
+    "alloc",
+    "phf?/std",
+    "roead?/std",
+    "serde?/std",
+    "serde_json?/std",
+    "thiserror/std",
+]
+
+alloc = ["roead?/alloc"]
+
+yaz0 = [
+    "dep:roead",
+    "roead/yaz0",
+]
+
+calc = [
+    "alloc",
+    "dep:roead",
+    "roead/aamp",
+    "roead/byml",
+    "roead/sarc",
+    "dep:phf",
+]
+
+json = [
+    "alloc",
+    "dep:serde",
+    "dep:serde_json",
+    "arrayvec/serde",
+]
+
+botw-data = ["alloc"]

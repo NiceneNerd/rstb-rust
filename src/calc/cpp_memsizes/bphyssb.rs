@@ -1,15 +1,18 @@
-use std::mem::size_of;
+use core::mem::size_of;
 
-use roead::aamp::ParameterIO;
+use roead::aamp::borrow::ParameterIO;
 
 use super::cpp_classes::SupportBone::*;
+use super::helpers;
 use crate::Endian;
 
 const OVERHEAD_WIIU: usize = 0x18;
 const OVERHEAD_NX: usize = 0x28;
 
 pub fn parse_size(bytes: &[u8], endian: Endian) -> Option<u32> {
-    if bytes.len()  == 0 { return None; }
+    if bytes.is_empty() {
+        return None;
+    }
 
     let mut total_size = match endian {
         Endian::Big => OVERHEAD_WIIU,
@@ -25,12 +28,12 @@ pub fn parse_size(bytes: &[u8], endian: Endian) -> Option<u32> {
         output_single_size,
         output_double_size,
         main_bone_size,
-        support_bone_size
+        support_bone_size,
     );
     match endian {
         Endian::Big => {
             iter_size = super::ITER_CONST_WIIU;
-            size_t = 0; // size_of::<u32>(); // Why does the WiiU version not care about non-trivially-destructible types?
+            size_t = 0; // Wii U does not count destruction of these trivially held pointers.
             bone_size = size_of::<Bone<u32>>();
             connection_linear_size = size_of::<ConnectionLinear<u32>>();
             connection_curve_size = size_of::<ConnectionCurve<u32>>();
@@ -53,57 +56,24 @@ pub fn parse_size(bytes: &[u8], endian: Endian) -> Option<u32> {
     }
 
     let a = ParameterIO::from_binary(bytes).ok()?;
-    if let Some(header) = a.param_root.objects.get("support_bone_header") {
-        let bone_num: usize = header
-            .get("bone_num")?
-            .as_int()
-            .ok()?;
-        if bone_num > 0 {
-            total_size += iter_size + size_t + bone_num * bone_size;
-        }
-        let connection_linear_num: usize = header
-            .get("connection_linear_num")?
-            .as_int()
-            .ok()?;
-        if connection_linear_num > 0 {
-            total_size += iter_size + size_t + connection_linear_num * connection_linear_size;
-        }
-        let connection_curve_num: usize = header
-            .get("connection_curve_num")?
-            .as_int()
-            .ok()?;
-        if connection_curve_num > 0 {
-            total_size += iter_size + size_t + connection_curve_num * connection_curve_size;
-        }
-        let output_single_num: usize = header
-            .get("output_single_num")?
-            .as_int()
-            .ok()?;
-        if output_single_num > 0 {
-            total_size += iter_size + size_t + output_single_num * output_single_size;
-        }
-        let output_double_num: usize = header
-            .get("output_double_num")?
-            .as_int()
-            .ok()?;
-        if output_double_num > 0 {
-            total_size += iter_size + size_t + output_double_num * output_double_size;
-        }
-        let main_bone_num: usize = header
-            .get("main_bone_num")?
-            .as_int()
-            .ok()?;
-        if main_bone_num > 0 {
-            total_size += iter_size + size_t + main_bone_num * main_bone_size;
-        }
-        let support_bone_num: usize = header
-            .get("support_bone_num")?
-            .as_int()
-            .ok()?;
-        if support_bone_num > 0 {
-            total_size += iter_size + size_t + support_bone_num * support_bone_size;
-        }
+    if let Some(header) = a.param_root.get_object("support_bone_header") {
+        let mut add_entries = |name, entry_size| -> Option<()> {
+            let count = helpers::count(&header.get(name)?)?;
+            if count > 0 {
+                helpers::add(&mut total_size, iter_size)?;
+                helpers::add(&mut total_size, size_t)?;
+                helpers::add_mul(&mut total_size, count, entry_size)?;
+            }
+            Some(())
+        };
+        add_entries("bone_num", bone_size)?;
+        add_entries("connection_linear_num", connection_linear_size)?;
+        add_entries("connection_curve_num", connection_curve_size)?;
+        add_entries("output_single_num", output_single_size)?;
+        add_entries("output_double_num", output_double_size)?;
+        add_entries("main_bone_num", main_bone_size)?;
+        add_entries("support_bone_num", support_bone_size)?;
     }
 
-    Some(total_size as u32)
+    u32::try_from(total_size).ok()
 }

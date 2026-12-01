@@ -32,10 +32,33 @@ use crate::calc::cpp_memsizes::cpp_classes::{
 };
 use crate::Endian;
 
+pub(crate) enum ParserInput<'a> {
+    SizeOnly,
+    Bytes(&'a [u8]),
+    Unavailable,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ParseSize {
     Simple(u32),
+    /// A dedicated parser ran; `None` means it rejected the input.
     Complex(Option<u32>),
+    /// No dedicated parser ran, so an estimator may be used when requested.
+    EstimateOnly,
+}
+
+impl ParseSize {
+    fn from_parser(
+        input: ParserInput<'_>,
+        endian: Endian,
+        parser: fn(&[u8], Endian) -> Option<u32>,
+    ) -> Self {
+        match input {
+            ParserInput::Bytes(bytes) => Self::Complex(parser(bytes, endian)),
+            ParserInput::SizeOnly => Self::EstimateOnly,
+            ParserInput::Unavailable => Self::Complex(None),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,7 +188,11 @@ impl From<&str> for FactoryType {
     }
 }
 
-pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes: &[u8]) -> (u32, isize, ParseSize) {
+pub(crate) fn get_factory_info(
+    factory_type: FactoryType,
+    endian: Endian,
+    bytes: ParserInput<'_>,
+) -> (u32, isize, ParseSize) {
     match factory_type {
         FactoryType::Sarc | FactoryType::EventPack => {
             match endian {
@@ -181,14 +208,14 @@ pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes:
         }
         FactoryType::CafeResource => {
             match endian {
-                Endian::Little => (0x1a8, 0x1000, ParseSize::Complex(None)),
-                Endian::Big => (0x13c, 0x1000, ParseSize::Complex(None)),
+                Endian::Little => (0x1a8, 0x1000, ParseSize::EstimateOnly),
+                Endian::Big => (0x13c, 0x1000, ParseSize::EstimateOnly),
             }
         }
         FactoryType::CamAnim => {
             match endian {
-                Endian::Little => (0x50, 0x2000, ParseSize::Complex(None)),
-                Endian::Big => (0x2c, 0x2000, ParseSize::Complex(None)),
+                Endian::Little => (0x50, 0x2000, ParseSize::EstimateOnly),
+                Endian::Big => (0x2c, 0x2000, ParseSize::EstimateOnly),
             }
         }
         FactoryType::Batpl => {
@@ -259,14 +286,14 @@ pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes:
         }
         FactoryType::MusicDefinition => {
             match endian {
-                Endian::Little => (0x2a8, 0x8, ParseSize::Complex(None)),
-                Endian::Big => (0x1fc, 0x4, ParseSize::Complex(None)),
+                Endian::Little => (0x2a8, 0x8, ParseSize::EstimateOnly),
+                Endian::Big => (0x1fc, 0x4, ParseSize::EstimateOnly),
             }
         }
         FactoryType::AudioResource => {
             match endian {
-                Endian::Little => (0xb0, 0x80, ParseSize::Complex(None)),
-                Endian::Big => (0x84, 0x80, ParseSize::Complex(None)),
+                Endian::Little => (0xb0, 0x80, ParseSize::EstimateOnly),
+                Endian::Big => (0x84, 0x80, ParseSize::EstimateOnly),
             }
         }
         FactoryType::ActorLink => {
@@ -274,12 +301,12 @@ pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes:
                 Endian::Little => (
                     size_of::<ActorLink<u64>>() as u32,
                     0x8,
-                    ParseSize::Complex(bxml::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, bxml::parse_size)
                 ),
                 Endian::Big => (
                     size_of::<ActorLink<u32>>() as u32,
                     0x4,
-                    ParseSize::Complex(bxml::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, bxml::parse_size)
                 ),
             }
         }
@@ -288,12 +315,12 @@ pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes:
                 Endian::Little => (
                     size_of::<GParamList<u64>>() as u32,
                     0x8,
-                    ParseSize::Complex(bgparamlist::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, bgparamlist::parse_size)
                 ),
                 Endian::Big => (
                     size_of::<GParamList<u32>>() as u32,
                     0x4,
-                    ParseSize::Complex(bgparamlist::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, bgparamlist::parse_size)
                 ),
             }
         }
@@ -302,12 +329,12 @@ pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes:
                 Endian::Little => (
                     size_of::<ModelList<u64>>() as u32,
                     0x8,
-                    ParseSize::Complex(bmodellist::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, bmodellist::parse_size)
                 ),
                 Endian::Big => (
                     size_of::<ModelList<u32>>() as u32,
                     0x4,
-                    ParseSize::Complex(bmodellist::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, bmodellist::parse_size)
                 ),
             }
         }
@@ -316,12 +343,12 @@ pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes:
                 Endian::Little => (
                     size_of::<ASList<u64>>() as u32,
                     0x8,
-                    ParseSize::Complex(baslist::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, baslist::parse_size)
                 ),
                 Endian::Big => (
                     size_of::<ASList<u32>>() as u32,
                     0x4,
-                    ParseSize::Complex(baslist::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, baslist::parse_size)
                 ),
             }
         }
@@ -330,12 +357,12 @@ pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes:
                 Endian::Little => (
                     size_of::<AIProgram<u64>>() as u32,
                     0x8,
-                    ParseSize::Complex(baiprog::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, baiprog::parse_size)
                 ),
                 Endian::Big => (
                     size_of::<AIProgram<u32>>() as u32,
                     0x4,
-                    ParseSize::Complex(baiprog::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, baiprog::parse_size)
                 ),
             }
         }
@@ -344,12 +371,12 @@ pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes:
                 Endian::Little => (
                     size_of::<Physics<u64>>() as u32,
                     0x8,
-                    ParseSize::Complex(bphysics::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, bphysics::parse_size)
                 ),
                 Endian::Big => (
                     size_of::<Physics<u32>>() as u32,
                     0x4,
-                    ParseSize::Complex(bphysics::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, bphysics::parse_size)
                 ),
             }
         }
@@ -358,31 +385,31 @@ pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes:
                 Endian::Little => (
                     size_of::<Chemical<u64>>() as u32,
                     0x8,
-                    ParseSize::Complex(bchemical::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, bchemical::parse_size)
                 ),
                 Endian::Big => (
                     size_of::<Chemical<u32>>() as u32,
                     0x4,
-                    ParseSize::Complex(bchemical::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, bchemical::parse_size)
                 ),
             }
         }
         FactoryType::AnimSeq => {
             match endian {
-                Endian::Little => (0x3c8, 0x8, ParseSize::Complex(None)),
-                Endian::Big => (0x2d0, 0x4, ParseSize::Complex(None)),
+                Endian::Little => (0x3c8, 0x8, ParseSize::EstimateOnly),
+                Endian::Big => (0x2d0, 0x4, ParseSize::EstimateOnly),
             }
         }
         FactoryType::AttentionClientList => {
             match endian {
-                Endian::Little => (0x3f0, 0x8, ParseSize::Complex(None)),
-                Endian::Big => (0x2e4, 0x4, ParseSize::Complex(None)),
+                Endian::Little => (0x3f0, 0x8, ParseSize::EstimateOnly),
+                Endian::Big => (0x2e4, 0x4, ParseSize::EstimateOnly),
             }
         }
         FactoryType::AttentionClient => {
             match endian {
-                Endian::Little => (0x428, 0x8, ParseSize::Complex(None)),
-                Endian::Big => (0x344, 0x4, ParseSize::Complex(None)),
+                Endian::Little => (0x428, 0x8, ParseSize::EstimateOnly),
+                Endian::Big => (0x344, 0x4, ParseSize::EstimateOnly),
             }
         }
         FactoryType::AISchedule => {
@@ -402,12 +429,12 @@ pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes:
                 Endian::Little => (
                     size_of::<RagdollConfigList<u64>>() as u32,
                     0x8,
-                    ParseSize::Complex(brgconfiglist::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, brgconfiglist::parse_size)
                 ),
                 Endian::Big => (
                     size_of::<RagdollConfigList<u32>>() as u32,
                     0x4,
-                    ParseSize::Complex(brgconfiglist::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, brgconfiglist::parse_size)
                 ),
             }
         }
@@ -419,8 +446,8 @@ pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes:
         }
         FactoryType::RagdollBlendWeight => {
             match endian {
-                Endian::Little => (0x2c0, 0x8, ParseSize::Complex(None)),
-                Endian::Big => (0x248, 0x4, ParseSize::Complex(None)),
+                Endian::Little => (0x2c0, 0x8, ParseSize::EstimateOnly),
+                Endian::Big => (0x248, 0x4, ParseSize::EstimateOnly),
             }
         }
         FactoryType::AwarenessParams => {
@@ -434,12 +461,12 @@ pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes:
                 Endian::Little => (
                     size_of::<Drop<u64>>() as u32,
                     0x8,
-                    ParseSize::Complex(bdrop::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, bdrop::parse_size)
                 ),
                 Endian::Big => (
                     size_of::<Drop<u32>>() as u32,
                     0x4,
-                    ParseSize::Complex(bdrop::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, bdrop::parse_size)
                 ),
             }
         }
@@ -448,12 +475,12 @@ pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes:
                 Endian::Little => (
                     size_of::<Shop<u64>>() as u32,
                     0x8,
-                    ParseSize::Complex(bshop::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, bshop::parse_size)
                 ),
                 Endian::Big => (
                     size_of::<Shop<u32>>() as u32,
                     0x4,
-                    ParseSize::Complex(bshop::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, bshop::parse_size)
                 ),
             }
         }
@@ -462,12 +489,12 @@ pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes:
                 Endian::Little => (
                     size_of::<Recipe<u64>>() as u32,
                     0x8,
-                    ParseSize::Complex(brecipe::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, brecipe::parse_size)
                 ),
                 Endian::Big => (
                     size_of::<Recipe<u32>>() as u32,
                     0x4,
-                    ParseSize::Complex(brecipe::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, brecipe::parse_size)
                 ),
             }
         }
@@ -479,8 +506,8 @@ pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes:
         }
         FactoryType::BoneControl => {
             match endian {
-                Endian::Little => (0x8d0, 0x8, ParseSize::Complex(None)),
-                Endian::Big => (0x564, 0x4, ParseSize::Complex(None)),
+                Endian::Little => (0x8d0, 0x8, ParseSize::EstimateOnly),
+                Endian::Big => (0x564, 0x4, ParseSize::EstimateOnly),
             }
         }
         FactoryType::LifeCondition => {
@@ -488,12 +515,12 @@ pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes:
                 Endian::Little => (
                     size_of::<LifeCondition<u64>>() as u32,
                     0x8,
-                    ParseSize::Complex(blifecondition::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, blifecondition::parse_size)
                 ),
                 Endian::Big => (
                     size_of::<LifeCondition<u32>>() as u32,
                     0x4,
-                    ParseSize::Complex(blifecondition::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, blifecondition::parse_size)
                 ),
             }
         }
@@ -508,12 +535,12 @@ pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes:
                 Endian::Little => (
                     size_of::<AnimInfo<u64>>() as u32,
                     0x8,
-                    ParseSize::Complex(baniminfo::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, baniminfo::parse_size)
                 ),
                 Endian::Big => (
                     size_of::<AnimInfo<u32>>() as u32,
                     0x4,
-                    ParseSize::Complex(baniminfo::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, baniminfo::parse_size)
                 ),
             }
         }
@@ -531,8 +558,8 @@ pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes:
         }
         FactoryType::AnimSeqSetting => {
             match endian {
-                Endian::Little => (0x260, 0x8, ParseSize::Complex(None)),
-                Endian::Big => (0x1d8, 0x4, ParseSize::Complex(None)),
+                Endian::Little => (0x260, 0x8, ParseSize::EstimateOnly),
+                Endian::Big => (0x1d8, 0x4, ParseSize::EstimateOnly),
             }
         }
         FactoryType::HavokRigidBody => {
@@ -552,19 +579,19 @@ pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes:
                 Endian::Little => (
                     size_of::<SupportBoneResource<u64>>() as u32,
                     0x8,
-                    ParseSize::Complex(bphyssb::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, bphyssb::parse_size)
                 ),
                 Endian::Big => (
                     size_of::<SupportBoneResource<u32>>() as u32,
                     0x4,
-                    ParseSize::Complex(bphyssb::parse_size(bytes, endian))
+                    ParseSize::from_parser(bytes, endian, bphyssb::parse_size)
                 ),
             }
         }
         FactoryType::HavokCloth => {
             match endian {
-                Endian::Little => (0xe8, 0x8, ParseSize::Complex(None)),
-                Endian::Big => (0xb8, 0x4, ParseSize::Complex(None)),
+                Endian::Little => (0xe8, 0x8, ParseSize::EstimateOnly),
+                Endian::Big => (0xb8, 0x4, ParseSize::EstimateOnly),
             }
         }
         FactoryType::HavokStaticCompound => {
@@ -575,14 +602,14 @@ pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes:
         }
         FactoryType::HavokTmrb => {
             match endian {
-                Endian::Little => (0x48, 0x8, ParseSize::Complex(None)),
-                Endian::Big => (0x28, 0x4, ParseSize::Complex(None)),
+                Endian::Little => (0x48, 0x8, ParseSize::EstimateOnly),
+                Endian::Big => (0x28, 0x4, ParseSize::EstimateOnly),
             }
         }
         FactoryType::RagdollControl => {
             match endian {
-                Endian::Little => (0x48, 0x8, ParseSize::Complex(None)),
-                Endian::Big => (0x28, 0x4, ParseSize::Complex(None)),
+                Endian::Little => (0x48, 0x8, ParseSize::EstimateOnly),
+                Endian::Big => (0x28, 0x4, ParseSize::EstimateOnly),
             }
         }
         FactoryType::EffectSettingList => {
@@ -617,8 +644,8 @@ pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes:
         }
         FactoryType::Base => {
             match endian {
-                Endian::Little => (0x38, 0x8, ParseSize::Simple(0)),
-                Endian::Big => (0x20, 0x4, ParseSize::Simple(0)),
+                Endian::Little => (0x38, 0x8, ParseSize::EstimateOnly),
+                Endian::Big => (0x20, 0x4, ParseSize::EstimateOnly),
             }
         }
     }

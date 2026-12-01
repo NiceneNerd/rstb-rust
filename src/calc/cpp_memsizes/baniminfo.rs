@@ -1,61 +1,60 @@
-use std::mem::size_of;
+use core::mem::size_of;
 
-use roead::byml::Byml;
+use roead::byml::borrow::Byml as BorrowedByml;
 
-use super::cpp_classes::{sead, AnimationInfo::*};
+use super::cpp_classes::{AnimationInfo::*, sead};
 use crate::Endian;
 
 const OVERHEAD_WIIU: usize = 0xAC;
 const OVERHEAD_NX: usize = 0xD0;
 
 pub fn parse_size(bytes: &[u8], endian: Endian) -> Option<u32> {
-    if bytes.len()  == 0 { return None; }
+    if bytes.is_empty() {
+        return None;
+    }
 
     let mut total_size = match endian {
         Endian::Big => OVERHEAD_WIIU,
         Endian::Little => OVERHEAD_NX,
     };
 
-    let (
-        iter_size,
-        size_t,
-        anim_size,
-        sword_blur_size,
-        sword_blur_info_size,
-    );
-    match endian {
+    let (iter_size, size_t, anim_size, sword_blur_size, sword_blur_info_size) = match endian {
         Endian::Big => {
-            iter_size = super::ITER_CONST_WIIU;
-            size_t = 0; // size_of::<u32>(); // Why does the WiiU version not care about non-trivially-destructible types?
-            anim_size = size_of::<Anim<u32>>();
-            sword_blur_size = size_of::<SwordBlur<u32>>();
-            sword_blur_info_size = size_of::<SwordBlurInfo<u32>>();
+            let size_t = 0; // size_of::<u32>(); // Why does the WiiU version not care about non-trivially-destructible types?
+            (
+                super::ITER_CONST_WIIU,
+                size_t,
+                size_of::<Anim<u32>>(),
+                size_of::<SwordBlur<u32>>(),
+                size_of::<SwordBlurInfo<u32>>(),
+            )
         }
-        Endian::Little => {
-            iter_size = super::ITER_CONST_NX;
-            size_t = size_of::<u64>();
-            anim_size = size_of::<Anim<u64>>();
-            sword_blur_size = size_of::<SwordBlur<u64>>();
-            sword_blur_info_size = size_of::<SwordBlurInfo<u64>>();
-        }
+        Endian::Little => (
+            super::ITER_CONST_NX,
+            size_of::<u64>(),
+            size_of::<Anim<u64>>(),
+            size_of::<SwordBlur<u64>>(),
+            size_of::<SwordBlurInfo<u64>>(),
+        ),
+    };
+
+    let b = BorrowedByml::from_binary(bytes).ok()?;
+    let map = b.as_map().ok()?;
+    let num_entries = map.len();
+
+    // Check for empty map before subtracting one to avoid underflow.
+    if num_entries == 0 {
+        return u32::try_from(total_size).ok();
     }
 
-    let b = Byml::from_binary(bytes).ok()?;
-    let num_entries = b.as_map().ok()?.len();
     let mut num_anims = num_entries - 1;
-    if num_entries < 1 {
-        return Some(total_size as u32);
-    }
 
-    //let mut double_attack_anm_num: i32 = 0;
-    let num: i32;
+    let num: usize;
     let mut allocate_anims: bool = false;
-    if let Some(sword_blur) = b.as_map().ok()?.get("_sword_blur") {
-        let num_sword_blurs = sword_blur.as_map().ok()?.len() as i32;
-        //if let Some(dbl_atk_anm_num) = sword_blur.as_map().ok()?.get("double_attack_anm_num") {
-        //    double_attack_anm_num = dbl_atk_anm_num.as_i32().ok()?;
-        //}
-        num = num_sword_blurs - 1;
+    if let Some(sword_blur) = map.get("_sword_blur") {
+        let sword_blur_map = sword_blur.as_map().ok()?;
+        let num_sword_blurs = sword_blur_map.len();
+        num = num_sword_blurs.saturating_sub(1);
         if num_entries > 1 {
             allocate_anims = true;
         }
@@ -66,64 +65,65 @@ pub fn parse_size(bytes: &[u8], endian: Endian) -> Option<u32> {
     }
 
     if allocate_anims {
-        total_size += size_t + num_anims * anim_size;
+        total_size = total_size.checked_add(size_t)?;
+        total_size = total_size.checked_add(num_anims.checked_mul(anim_size)?)?;
     }
 
     if num > 0 {
-        total_size += sword_blur_info_size;
+        total_size = total_size.checked_add(sword_blur_info_size)?;
 
-        // The following is not a port of the decomp. The decomp hasn't finished this parse
-        // function. This is a guess, and may be inaccurate.
+        // Re-borrow safely instead of using unsafe/unwrap_unchecked.
+        let sword_blur = map.get("_sword_blur")?;
+        let sword_blur_map = sword_blur.as_map().ok()?;
 
-        // we had to check this to set num > 0, so this is fine
-        let sword_blur = unsafe {
-            b.as_map()
-                .unwrap_unchecked()
-                .get("_sword_blur")
-                .unwrap_unchecked()
-                .as_map()
-                .unwrap_unchecked()
-        };
-        total_size += iter_size + sword_blur.iter()
-            .filter(|(k, _)| *k != "double_attack_anm_num")
-            .map(|(_, v)| {
-                let num_iter: usize = if let Ok(_) = v.as_array() {
+        total_size = total_size.checked_add(iter_size)?;
+        let sword_blur_total: usize = sword_blur_map
+            .iter()
+            .filter(|(k, _)| k.as_str().map_or(true, |s| s != "double_attack_anm_num"))
+            .try_fold(0usize, |total, (_, v)| {
+                let num_iter: usize = if v.as_array().is_ok() {
                     2
-                } else if let Ok(_) = v.as_map() {
-                    1                    
+                } else if v.as_map().is_ok() {
+                    1
                 } else {
                     0
                 };
-                (iter_size * num_iter * 2) + size_t + sword_blur_size +
-                    (get_num_matrices(v) * size_of::<sead::Matrix34f>() * 2)
-            })
-            .sum::<usize>()
-        
-        // TODO: use double_attack_num? get_num_matrices might obviate the need for it
+                let iter_total = iter_size.checked_mul(num_iter)?.checked_mul(2)?;
+                let matrix_total = get_num_matrices(&v)?
+                    .checked_mul(size_of::<sead::Matrix34f>())?
+                    .checked_mul(2)?;
+                let entry_size = iter_total
+                    .checked_add(size_t)?
+                    .checked_add(sword_blur_size)?
+                    .checked_add(matrix_total)?;
+                total.checked_add(entry_size)
+            })?;
+        total_size = total_size.checked_add(sword_blur_total)?;
     }
 
-    Some(total_size as u32)
+    u32::try_from(total_size).ok()
 }
 
-fn get_num_matrices(byml: &Byml) -> usize {
+fn get_num_matrices(byml: &BorrowedByml) -> Option<usize> {
     if let Ok(map) = byml.as_map() {
-        map.get("mtx")
-            .unwrap()
-            .as_array()
-            .unwrap()
-            .len()
+        if let Some(mtx) = map.get("mtx")
+            && let Ok(arr) = mtx.as_array()
+        {
+            return Some(arr.len());
+        }
+        Some(0)
     } else if let Ok(array) = byml.as_array() {
-        array.iter()
-            .map(|b| { b.as_map()
-                .unwrap()
-                .get("mtx")
-                .unwrap()
-                .as_array()
-                .unwrap()
-                .len()
-            })
-            .sum::<usize>()
+        let mut total = 0usize;
+        for item in array.iter() {
+            if let Ok(map) = item.as_map()
+                && let Some(mtx) = map.get("mtx")
+                && let Ok(arr) = mtx.as_array()
+            {
+                total = total.checked_add(arr.len())?;
+            }
+        }
+        Some(total)
     } else {
-        0
+        Some(0)
     }
 }

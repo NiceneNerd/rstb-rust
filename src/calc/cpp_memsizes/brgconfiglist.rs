@@ -1,8 +1,9 @@
-use std::mem::size_of;
+use core::mem::size_of;
 
-use roead::aamp::ParameterIO;
+use roead::aamp::borrow::ParameterIO;
 
 use super::cpp_classes::RagdollConfigList::*;
+use super::helpers;
 use crate::Endian;
 
 const C_NUM_IMPULSE_PARAMS: usize = 10;
@@ -11,19 +12,16 @@ const OVERHEAD_WIIU: usize = 0x8;
 const OVERHEAD_NX: usize = 0x28;
 
 pub fn parse_size(bytes: &[u8], endian: Endian) -> Option<u32> {
-    if bytes.len()  == 0 { return None; }
+    if bytes.is_empty() {
+        return None;
+    }
 
     let mut total_size = match endian {
         Endian::Big => OVERHEAD_WIIU,
         Endian::Little => OVERHEAD_NX,
     };
 
-    let (
-        iter_size,
-        size_t,
-        impulseparam_size,
-        bodyparam_size,
-    );
+    let (iter_size, size_t, impulseparam_size, bodyparam_size);
     match endian {
         Endian::Big => {
             iter_size = super::ITER_CONST_WIIU;
@@ -43,16 +41,18 @@ pub fn parse_size(bytes: &[u8], endian: Endian) -> Option<u32> {
 
     // Yay game! It has this same test. Yay matching behavior!
     if C_NUM_IMPULSE_PARAMS > 0 {
-        total_size += iter_size + size_t + impulseparam_size * C_NUM_IMPULSE_PARAMS;
+        helpers::add(&mut total_size, iter_size)?;
+        helpers::add(&mut total_size, size_t)?;
+        helpers::add_mul(&mut total_size, C_NUM_IMPULSE_PARAMS, impulseparam_size)?;
     }
 
-    let bodyparam_list = a.param_root.lists
-        .get("BodyParamList")
-        .unwrap();
-    let num_params = bodyparam_list.objects.len();
+    let bodyparam_list = a.param_root.get_list("BodyParamList")?;
+    let num_params = bodyparam_list.objects_len();
     if num_params > 0 {
-        total_size += iter_size + size_t + bodyparam_size * num_params;
+        helpers::add(&mut total_size, iter_size)?;
+        helpers::add(&mut total_size, size_t)?;
+        helpers::add_mul(&mut total_size, num_params, bodyparam_size)?;
     }
 
-    Some(total_size as u32)
+    u32::try_from(total_size).ok()
 }
