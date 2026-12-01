@@ -623,3 +623,25 @@ pub(crate) fn get_factory_info(factory_type: FactoryType, endian: Endian, bytes:
         }
     }
 }
+
+/// Returns true for types with a dedicated binary parser, whose failure must
+/// not be disguised by a heuristic estimate.
+pub(crate) fn has_dedicated_parser(factory_type: FactoryType) -> bool {
+    matches!(
+        factory_type,
+        FactoryType::ActorLink
+            | FactoryType::GeneralParamList
+            | FactoryType::ModelList
+            | FactoryType::AnimSeqList
+            | FactoryType::AIProgram
+            | FactoryType::PhysicsParams
+            | FactoryType::ChemicalParams
+            | FactoryType::RagdollConfigList
+            | FactoryType::DropTable
+            | FactoryType::ShopTable
+            | FactoryType::Recipe
+            | FactoryType::LifeCondition
+            | FactoryType::AnimInfo
+            | FactoryType::PhysicsSupportBone
+    )
+}

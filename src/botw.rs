@@ -1,14 +1,50 @@
-use std::{collections::HashMap, sync::LazyLock};
+//! Stock BOTW data from generated tables.
+//!
+//! The generated module is produced by `build.rs` from `data/switch.json` and
+//! `data/wiiu.json`. Nothing here parses JSON or YAML at runtime.
 
-use include_flate::flate;
-use roead::byml::Byml;
-use serde_json::Value;
+#[cfg(feature = "botw-data")]
+include!(concat!(env!("OUT_DIR"), "/stock_generated.rs"));
 
-use crate::{Endian, ResourceSizeTable, CRC32};
+#[cfg(feature = "botw-data")]
+use std::sync::LazyLock;
 
-flate!(static SWITCH_RSTB_JSON: str from "data/switch.json");
-flate!(static WIIU_RSTB_JSON: str from "data/wiiu.json");
-flate!(static AIDEF_GAME_YML: str from "data/aidef.yml");
+#[cfg(feature = "botw-data")]
+use crate::{Endian, FixedString, ResourceSizeTable};
+
+#[cfg(feature = "botw-data")]
+fn stock_table(endian: Endian) -> ResourceSizeTable {
+    let mut table = ResourceSizeTable::default();
+    for entry in STOCK_NAMES {
+        let (crc_size, named_size) = match endian {
+            Endian::Big => (entry.wiiu_crc, entry.wiiu_named),
+            Endian::Little => (entry.switch_crc, entry.switch_named),
+        };
+        if let Some(size) = crc_size {
+            table.crc_map.insert(entry.hash, size);
+        }
+        if let Some(size) = named_size {
+            table.name_map.insert(FixedString::new(entry.name), size);
+        }
+    }
+    for entry in STOCK_NUMERICS {
+        let size = match endian {
+            Endian::Big => entry.wiiu,
+            Endian::Little => entry.switch,
+        };
+        if let Some(size) = size {
+            table.crc_map.insert(entry.hash, size);
+        }
+    }
+    table
+}
+
+#[cfg(feature = "botw-data")]
+pub(crate) static SWITCH_RSTB: LazyLock<ResourceSizeTable> =
+    LazyLock::new(|| stock_table(Endian::Little));
+#[cfg(feature = "botw-data")]
+pub(crate) static WIIU_RSTB: LazyLock<ResourceSizeTable> =
+    LazyLock::new(|| stock_table(Endian::Big));
 
 impl ResourceSizeTable {
     /// *Requires the `botw-data` feature.*
@@ -24,29 +60,10 @@ impl ResourceSizeTable {
     }
 }
 
-pub(crate) static SWITCH_RSTB: LazyLock<ResourceSizeTable> = LazyLock::new(|| {
-    serde_json::from_str(SWITCH_RSTB_JSON.as_ref()).expect("Ref JSON is good, tho")
-});
-pub(crate) static WIIU_RSTB: LazyLock<ResourceSizeTable> =
-    LazyLock::new(|| serde_json::from_str(WIIU_RSTB_JSON.as_ref()).expect("Ref JSON is good, tho"));
-pub(crate) static FILE_HASHES: LazyLock<HashMap<u32, String>> = LazyLock::new(|| {
-    let nx: Value = serde_json::from_str(SWITCH_RSTB_JSON.as_ref()).expect("Ref JSON is good, tho");
-    let u: Value = serde_json::from_str(WIIU_RSTB_JSON.as_ref()).expect("Ref JSON is good, tho");
-    nx["crc_map"]
-        .as_object()
-        .expect("Impossible")
-        .keys()
-        .chain(u["crc_map"].as_object().expect("Impossible").keys())
-        .map(|s| (CRC32.checksum(s.as_bytes()), s.to_owned()))
-        .collect()
-});
-
-pub(crate) static AIDEF_GAME: LazyLock<Byml> = LazyLock::new(|| {
-    Byml::from_text(<String as AsRef<str>>::as_ref(&AIDEF_GAME_YML)).expect("Ref YAML should be good")
-});
-
-#[cfg(test)]
+#[cfg(all(test, feature = "botw-data"))]
 mod tests {
+    use crate::Endian;
+
     #[test]
     fn parse_resources() {
         assert!(!super::SWITCH_RSTB.is_empty());
@@ -59,5 +76,22 @@ mod tests {
             super::WIIU_RSTB.get("Map/MainField/A-1/A-1_Dynamic.mubin"),
             Some(48800)
         );
+    }
+
+    #[test]
+    fn stock_counts_and_collisions() {
+        let wiiu = super::stock_table(Endian::Big);
+        assert_eq!(wiiu.crc_map.len(), 67992);
+        assert_eq!(wiiu.name_map.len(), 6);
+        let switch = super::stock_table(Endian::Little);
+        assert_eq!(switch.crc_map.len(), 65816);
+        assert_eq!(switch.name_map.len(), 2);
+        // These two names share a CRC and must resolve through the name table.
+        assert_eq!(
+            wiiu.get("Actor/Physics/SwitchStepL.bphysics"),
+            Some(9652)
+        );
+        assert_eq!(wiiu.get(3650068843u32), None);
+        assert_eq!(super::stock_name_for_hash(3650068843), None);
     }
 }

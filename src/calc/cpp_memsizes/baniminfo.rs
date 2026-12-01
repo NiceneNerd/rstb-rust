@@ -75,15 +75,9 @@ pub fn parse_size(bytes: &[u8], endian: Endian) -> Option<u32> {
         // The following is not a port of the decomp. The decomp hasn't finished this parse
         // function. This is a guess, and may be inaccurate.
 
-        // we had to check this to set num > 0, so this is fine
-        let sword_blur = unsafe {
-            b.as_map()
-                .unwrap_unchecked()
-                .get("_sword_blur")
-                .unwrap_unchecked()
-                .as_map()
-                .unwrap_unchecked()
-        };
+        // We had to check this to set num > 0, so this is fine; use the same
+        // checked accessors instead of the old unchecked unsafe block.
+        let sword_blur = b.as_map().ok()?.get("_sword_blur")?.as_map().ok()?;
         total_size += iter_size + sword_blur.iter()
             .filter(|(k, _)| *k != "double_attack_anm_num")
             .map(|(_, v)| {

@@ -46,19 +46,23 @@
 //!   and more importantly enables the [`new_from_stock()`](ResourceSizeTable::new_from_stock)
 //!   method to create a copy of the original BOTW RSTB (1.5.0 Wii U or 1.6.0 Switch).
 #![cfg_attr(not(test), deny(clippy::unwrap_used))]
+#![forbid(unsafe_code)]
 
+mod aidef;
 mod bin;
 #[cfg(feature = "botw-data")]
 mod botw;
 pub mod calc;
 #[cfg(feature = "json")]
 mod json;
+mod parse;
 mod str;
+pub mod view;
 
 use std::{borrow::Borrow, collections::BTreeMap};
 
 #[cfg(feature = "json")]
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use thiserror::Error;
 
 pub use crate::str::FixedString;
@@ -125,11 +129,33 @@ pub enum RstbError {
     Yaz0Error(#[from] yaz0::Error),
     #[error("Needed feature {0} not enabled")]
     FeatureError(String),
+    // Variants added in 1.1 for the validated reader and buffer-based APIs.
+    // Existing variants are unchanged.
+    #[error("Unexpected end of RSTB data")]
+    UnexpectedEnd,
+    #[error("Unexpected end of data when reading name entry")]
+    UnexpectedNameEnd,
+    #[error("Invalid name entry: {0}")]
+    InvalidName(&'static str),
+    #[error("Byte order ambiguous: provide Endian explicitly")]
+    AmbiguousEndian,
+    #[error("Output buffer too small: needed {needed} bytes, got {actual}")]
+    OutputBufferTooSmall { needed: usize, actual: usize },
+    #[error("Output too large: {size} bytes exceeds {limit} byte limit")]
+    OutputTooLarge { size: usize, limit: usize },
+    #[error("RSTB layout invalid: {0}")]
+    InvalidLayout(&'static str),
+    #[error("Duplicate CRC entry: {0}")]
+    DuplicateCrc(u32),
+    #[error("Duplicate name entry with CRC: {0}")]
+    DuplicateName(u32),
+    #[error("Compressed input: decompress first or use ResourceSizeTable::from_binary")]
+    CompressedInput,
 }
 
 /// Represents a *Breath of the Wild* resource size table
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "json", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "json", derive(Serialize))]
 pub struct ResourceSizeTable {
     #[cfg_attr(feature = "json", serde(with = "json"))]
     pub crc_map:  BTreeMap<u32, u32>,
