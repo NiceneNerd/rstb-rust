@@ -1,5 +1,117 @@
 # Changelog
 
+Releases before 2.0.0 are reconstructed from crates.io publish dates and
+`Cargo.toml` git history; no tags exist for this crate.
+
+## [1.1.0] - 2026-12-01 (legacy branch; not yet on crates.io)
+
+Non-breaking maintenance release: MIT, MSRV 1.88, edition 2021.
+
+Bug fixes:
+- panic guards on <8-byte inputs (return `None`)
+- Yaz0-compressed resources decompressed before dedicated parsers (64 MiB cap)
+- dedicated parsers failing malformed input return `None` instead of heuristics
+- endian auto-detection validates the exact declared layout and returns
+  `AmbiguousEndian` instead of silently byte-swapping
+- baiprog unknown AIDEF classes return `None` instead of panicking
+- baniminfo `unsafe` block removed; crate is `forbid(unsafe_code)`
+- JSON duplicate map keys rejected; stock JSON no longer assigns arbitrary
+  filenames to CRC-colliding hashes
+
+Additive APIs:
+- `view::ResourceSizeTableRef` (borrowed reader with `crc_entries`/
+  `name_entries` iterators, `to_table`, `from_yaz0`)
+- `ResourceSizeTable::from_binary_with_endian`
+- `ResourceSizeTable::write_to_slice` / `binary_len`
+
+Data and dependencies:
+- `roead` 2.1.1 shared with the 2.x line; AIDEF tables checked in
+- stock and AIDEF data generated at build time; `include-flate` and `ryml`
+  gone; `Cargo.lock` committed
+
+Magic-less binary input deprecated (removed in 2.0).
+
+## [1.0.0] - 2024-07-29
+- MSRV set to 1.80 (edition 2021).
+
+## [0.9.0] - 2024-07-08
+- Dependency updates and clippy fixes.
+
+## [0.8.1] - 2023-05-22
+- roead dependency update.
+
+## [0.8.0] - 2023-05-22
+- Prevent panics in complex calculations.
+- Compress stock JSON data.
+
+## [0.7.0] - 2023-05-17
+- Support Rust 1.71 (nightly + stable).
+
+## [0.6.0] - 2023-02-22
+- Clippy cleanup, dependency updates, compressed data.
+
+## [0.5.0] - 2023-02-15
+- roead update; fixed damage parameter values.
+
+## [0.4.2] - 2022-12-21
+- roead dependency update.
+
+## [0.4.1] - 2022-12-21
+- Added `bassetting` estimate.
+
+## [0.4.0] - 2022-12-02
+- Major calculator work: baiprog calculator (whole-game tested), ASList
+  formula, pointer-type generics, estimation formulas, tex bfres infallible
+  calculations, bdrop/bxml overhead fixes, RSTB endianness determination fix,
+  `bdmgparam` extra buffer removed, new `hksc`/`hknm2` types, unwrap removal,
+  extensive tests.
+
+## [0.3.2] - 2021-11-10
+- Calculation fixes; estimation formulas.
+
+## [0.3.1] - 2021-11-02
+- Docs and metadata updates.
+
+## [0.3.0] - 2021-11-02
+- First release in the current repository history: RSTB read/edit, JSON
+  conversion, resource-size calculators (simple and complex via factory
+  table), stock Wii U/Switch data, Yaz0 support.
+
+## [0.2.2] - 2021-05-14
+- `json` module made public; typed `Error` enum retained.
+
+## [0.2.1] - 2021-05-14
+- Replaced `Box<dyn Error>` with a typed `Error` enum
+  (ParseError, InvalidExtError, InvalidFilenameError, JsonError, Yaz0Error,
+  IOError); added `string_from_hash`.
+
+## [0.2.0] - 2021-05-13
+- Dependency upgrades (binread 2.1.1, yaz0 0.3.0, serde 1.0.126).
+
+## [0.1.5] - 2021-05-12
+- Dependency bumps: yaz0 0.3.0, binread 2.1.1, indexmap 1.6.2,
+  csv 1.1.6, serde 1.0.126.
+
+## [0.1.4] - 2021-05-12
+- Version bump only.
+
+## [0.1.3] - 2020-11-24
+- Dependency bumps (binread 1.4.1, cached 0.20.0, serde 1.0.117,
+  indexmap 1.6.0).
+
+## [0.1.2] - 2020-11-24
+- Refactored `calc` into a module; added `guess_size`,
+  `guess_bfres_value_from_file`, `guess_bfres_value_from_size` (BFRES
+  estimation); added `.baiprog`, `.smubin`, `.Tex` types.
+
+## [0.1.1] - 2020-06-19
+- Version bump only.
+
+## [0.1.0] - 2020-06-16
+- Initial release: RSTB read/edit, JSON conversion, basic size calculators
+  (simple and complex via factory table), Yaz0 auto-decompression;
+  edition 2018.
+
 ## [2.0.0] - 2026-12-01
 
 Version 2.0 is a new major version: the license is now GPL-3.0-or-later
