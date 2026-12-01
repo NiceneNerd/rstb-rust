@@ -1,8 +1,9 @@
-use std::mem::size_of;
+use core::mem::size_of;
 
-use roead::aamp::ParameterIO;
+use roead::aamp::borrow::ParameterIO;
 
 use super::cpp_classes::ModelList::*;
+use super::helpers;
 use crate::Endian;
 
 const OVERHEAD_WIIU: usize = 0x1C;
@@ -10,7 +11,9 @@ const OVERHEAD_NX: usize = 0x28;
 const NUM_UNIT_MAX: usize = 8;
 
 pub fn parse_size(bytes: &[u8], endian: Endian) -> Option<u32> {
-    if bytes.len()  == 0 { return None; }
+    if bytes.is_empty() {
+        return None;
+    }
 
     let mut total_size = match endian {
         Endian::Big => OVERHEAD_WIIU,
@@ -18,14 +21,7 @@ pub fn parse_size(bytes: &[u8], endian: Endian) -> Option<u32> {
     };
 
     let a = ParameterIO::from_binary(bytes).ok()?;
-    let (
-        iter_const,
-        size_t,
-        anmtarget_size,
-        modeldata_size,
-        partial_size,
-        unit_size,
-    );
+    let (iter_const, size_t, anmtarget_size, modeldata_size, partial_size, unit_size);
     match endian {
         Endian::Big => {
             iter_const = super::ITER_CONST_WIIU;
@@ -45,21 +41,21 @@ pub fn parse_size(bytes: &[u8], endian: Endian) -> Option<u32> {
         }
     }
 
-    if let Some(modeldata) = a.param_root.lists.get("ModelData") {
-        let num_modeldata = modeldata.lists.len();
+    if let Some(modeldata) = a.param_root.get_list("ModelData") {
+        let num_modeldata = modeldata.lists_len();
         if num_modeldata > 0 {
-            total_size += iter_const + size_t + num_modeldata * modeldata_size;
+            helpers::add(&mut total_size, iter_const)?;
+            helpers::add(&mut total_size, size_t)?;
+            helpers::add_mul(&mut total_size, num_modeldata, modeldata_size)?;
             for i in 0..num_modeldata {
-                let modeldata_name = format!("ModelData_{}", i);
-                if let Some(model) = modeldata.lists.get(modeldata_name) {
-                    if let Some(unit) = model.lists.get("Unit") {
-                        let num_unit = if unit.objects.len() < NUM_UNIT_MAX {
-                            unit.objects.len()
-                        } else {
-                            NUM_UNIT_MAX
-                        };
+                let modeldata_name = helpers::fmt_name(format_args!("ModelData_{i}"))?;
+                if let Some(model) = modeldata.get_list(&modeldata_name) {
+                    if let Some(unit) = model.get_list("Unit") {
+                        let num_unit = unit.objects_len().min(NUM_UNIT_MAX);
                         if num_unit > 0 {
-                            total_size += iter_const + size_t + num_unit * unit_size;
+                            helpers::add(&mut total_size, iter_const)?;
+                            helpers::add(&mut total_size, size_t)?;
+                            helpers::add_mul(&mut total_size, num_unit, unit_size)?;
                         }
                     }
                 }
@@ -67,26 +63,26 @@ pub fn parse_size(bytes: &[u8], endian: Endian) -> Option<u32> {
         }
     }
 
-    if let Some(anmtarget) = a.param_root.lists.get("AnmTarget") {
-        let num_anmtarget = if anmtarget.lists.len() < NUM_UNIT_MAX {
-            anmtarget.lists.len()
-        } else {
-            NUM_UNIT_MAX
-        };
+    if let Some(anmtarget) = a.param_root.get_list("AnmTarget") {
+        let num_anmtarget = anmtarget.lists_len().min(NUM_UNIT_MAX);
         if num_anmtarget > 0 {
-            total_size += iter_const + size_t + num_anmtarget * anmtarget_size;
+            helpers::add(&mut total_size, iter_const)?;
+            helpers::add(&mut total_size, size_t)?;
+            helpers::add_mul(&mut total_size, num_anmtarget, anmtarget_size)?;
             for i in 0..num_anmtarget {
-                let anmtarget_name = format!("AnmTarget_{}", i);
-                if let Some(target) = anmtarget.lists.get(anmtarget_name) {
-                    if let Some(partial) = target.lists.get("Partial") {
-                        let num_partial = partial.objects.len();
+                let anmtarget_name = helpers::fmt_name(format_args!("AnmTarget_{i}"))?;
+                if let Some(target) = anmtarget.get_list(&anmtarget_name) {
+                    if let Some(partial) = target.get_list("Partial") {
+                        let num_partial = partial.objects_len();
                         if num_partial > 0 {
-                            total_size += iter_const + size_t + num_partial * partial_size;
+                            helpers::add(&mut total_size, iter_const)?;
+                            helpers::add(&mut total_size, size_t)?;
+                            helpers::add_mul(&mut total_size, num_partial, partial_size)?;
                         }
                     }
                 }
             }
         }
     }
-    Some(total_size as u32)
+    u32::try_from(total_size).ok()
 }

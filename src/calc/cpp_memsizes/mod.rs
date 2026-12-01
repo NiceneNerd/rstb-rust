@@ -17,44 +17,39 @@ pub mod cpp_classes;
 const ITER_CONST_WIIU: usize = 0x10;
 const ITER_CONST_NX: usize = 0x20;
 
-// Leaving this here in case I need it for some reason in the future
-#[allow(dead_code)]
-const fn cpp_align(list: &[u32], alignment: &u32) -> u32 {
-    let mut size: u32 = 0;
-    let a: u32 = if *alignment > 0 {
-        *alignment
-    } else {
-        let mut i: usize = 0;
-        let mut tmp: u32 = 0;
-        while i < list.len() {
-            if tmp < list[i] {
-                tmp = list[i];
-            }
-            i += 1;
-        }
-        tmp
-    };
-    let mut temp_sum: u32 = 0;
-    let mut i: usize = 0;
-    let mut tmp: u32;
-    while i < list.len() {
-        tmp = list[i];
-        if tmp > a {
-            if temp_sum > 0 {
-                size += 1;
-            }
-            size += tmp / a;
-            temp_sum = tmp % a;
-        } else if temp_sum + tmp > a {
-            size += 1;
-            temp_sum = tmp;
-        } else {
-            temp_sum += tmp;
-        }
-        i += 1;
+/// Checked arithmetic and validation helpers shared by the size calculators.
+pub(crate) mod helpers {
+    use roead::aamp::borrow::Parameter;
+
+    /// Convert an AAMP integer parameter into a validated non-negative count.
+    ///
+    /// Returns `None` for negative or wrong-typed values instead of wrapping.
+    #[inline]
+    pub(crate) fn count(param: &Parameter) -> Option<usize> {
+        usize::try_from(param.as_int::<i64>().ok()?).ok()
     }
-    if temp_sum > 0 {
-        size += 1;
+
+    /// `*total += count * size`, checked. Returns `None` on overflow.
+    #[inline]
+    pub(crate) fn add_mul(total: &mut usize, count: usize, size: usize) -> Option<()> {
+        *total = total.checked_add(count.checked_mul(size)?)?;
+        Some(())
     }
-    size * a
+
+    /// `*total += value`, checked. Returns `None` on overflow.
+    #[inline]
+    pub(crate) fn add(total: &mut usize, value: usize) -> Option<()> {
+        *total = total.checked_add(value)?;
+        Some(())
+    }
+
+    /// Format a name from `format_args!` without panicking; allocation or
+    /// formatting failure yields `None` (fail closed).
+    #[inline]
+    pub(crate) fn fmt_name(args: core::fmt::Arguments<'_>) -> Option<String> {
+        use core::fmt::Write;
+        let mut s = String::new();
+        s.write_fmt(args).ok()?;
+        Some(s)
+    }
 }

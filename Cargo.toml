@@ -10,7 +10,7 @@ categories = ["parsing", "game-development"]
 license = "MIT"
 authors = ["Caleb Smith <c.smith@tuta.io>"]
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.88"
 exclude = ["/test"]
 
 [package.metadata.docs.rs]
@@ -19,10 +19,11 @@ features = ["json", "botw-data"]
 [dependencies]
 crc = "3.2"
 phf = { version = "0.11", features = ["macros"] }
-roead = { version = "=0.25.3", default-features = false, features = [
+roead = { version = "=2.1.1", default-features = false, features = [
     "aamp",
     "byml",
     "sarc",
+    "std",
 ] }
 serde = { version = "1", optional = true, features = ["derive"] }
 serde_json = { version = "1", optional = true }

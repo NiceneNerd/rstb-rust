@@ -10,9 +10,10 @@ directly or convert to and from a JSON representation.
 
 ## 1.1 changes
 
-Version 1.1 is a non-breaking maintenance release: the public API, JSON
-format, feature set, MIT license, and MSRV 1.80 (edition 2021) are unchanged.
-The 2.x line has a new API and is GPL-3.0-or-later; 1.x receives fixes only.
+Version 1.1 is a maintenance release: the public API, JSON format, feature
+set, and MIT license are unchanged. The minimum Rust version is now 1.88
+(edition 2021), matching the shared `roead` 2.1.1 dependency. The 2.x line has
+a new API and is GPL-3.0-or-later; 1.x receives fixes only.
 
 ### Bug fixes (output changes only where 1.0 was wrong)
 
@@ -59,11 +60,10 @@ deprecated and will be removed in 2.0. It still parses in 1.1.
 
 - Stock and AIDEF data are generated tables instead of runtime JSON/YAML
   parsing; `include-flate` and the retired `ryml` git dependency are gone.
-- `roead` is pinned to the exact 1.0-era revision with only the
-  `aamp`/`byml`/`sarc` features (no C++ toolchain needed for its yaz0/yaml
-  bindings).
-- `Cargo.lock` is committed for MSRV 1.80 reproducibility (`indexmap` 2.2.6,
-  `crc` 3.2.1).
+- `roead` 2.1.1 is shared with the 2.x line. The calculators use its borrowed
+  AAMP/BYML readers, with values verified identical to the original parsers.
+  The standalone `yaz0` crate and its public error type are unchanged.
+- `Cargo.lock` is committed for reproducible builds.
 - The environment-dependent UKMM tests are now `#[ignore]`d (they previously
   failed on machines without UKMM); their ryml-based settings helpers are
   stubs. `estimate_sizes_complex` expectations were corrected to the values

@@ -2,18 +2,21 @@
 // that make the calculations work better. Test/have someone test the
 // Switch version to see if it needs values added as well.
 
-use std::mem::size_of;
+use core::mem::size_of;
 
-use roead::aamp::{ParameterIO, Parameter::I32};
+use roead::aamp::borrow::ParameterIO;
 
-use super::cpp_classes::{agl::Parameter, Physics::*, sead};
+use super::cpp_classes::{Physics::*, agl::Parameter, sead};
+use super::helpers::{add, add_mul, count, fmt_name};
 use crate::Endian;
 
 const OVERHEAD_WIIU: usize = 0x120; // 0x8C;
 const OVERHEAD_NX: usize = 0x100; // 0xD0;
 
 pub fn parse_size(bytes: &[u8], endian: Endian) -> Option<u32> {
-    if bytes.len()  == 0 { return None; }
+    if bytes.is_empty() {
+        return None;
+    }
 
     let mut total_size = match endian {
         Endian::Big => OVERHEAD_WIIU,
@@ -48,8 +51,7 @@ pub fn parse_size(bytes: &[u8], endian: Endian) -> Option<u32> {
             rigidbodyparam_size = size_of::<RigidBodyParam<u32>>();
             shapeparamobj_size = size_of::<ShapeParamObj<u32>>();
             vertex_size = size_of::<Parameter<u32, sead::Vector3f>>();
-            charactercontrollerparam_size =
-                size_of::<CharacterControllerParam<u32>>();
+            charactercontrollerparam_size = size_of::<CharacterControllerParam<u32>>();
             form_size = size_of::<Form<u32>>();
             ragdollparam_size = size_of::<RagdollParam<u32>>();
             contactinfoparam_size = size_of::<ContactInfoParam<u32>>();
@@ -82,61 +84,49 @@ pub fn parse_size(bytes: &[u8], endian: Endian) -> Option<u32> {
         }
     }
 
-    let param_set = a.param_root.lists.get("ParamSet").unwrap();
-    let param_set_header = param_set.objects.get("ParamSetHeader").unwrap();
-    let num_rigid_body_sets: usize = param_set_header
-        .get("use_rigid_body_set_num")
-        .unwrap()
-        .as_int()
-        .unwrap();
+    let param_set = a.param_root.get_list("ParamSet")?;
+    let param_set_header = param_set.get_object("ParamSetHeader")?;
+    let num_rigid_body_sets = count(&param_set_header.get("use_rigid_body_set_num")?)?;
     if num_rigid_body_sets > 0 {
-        total_size += iter_size + size_t +
-            num_rigid_body_sets * rigidbodysetparam_size;
-        let rigid_body_set_list = param_set.lists.get("RigidBodySet").unwrap();
+        add(&mut total_size, iter_size)?;
+        add(&mut total_size, size_t)?;
+        add_mul(&mut total_size, num_rigid_body_sets, rigidbodysetparam_size)?;
+        let rigid_body_set_list = param_set.get_list("RigidBodySet")?;
         for i in 0..num_rigid_body_sets {
-            let rigid_body_set = rigid_body_set_list
-                .lists
-                .get(format!("RigidBodySet_{}", i))
-                .unwrap();
-            let num_rigid_bodies: usize = rigid_body_set
-                .objects
-                .get("RigidBodySetHeader")
-                .unwrap()
-                .get("num")
-                .unwrap()
-                .as_int()
-                .unwrap();
+            let name = fmt_name(format_args!("RigidBodySet_{i}"))?;
+            let rigid_body_set = rigid_body_set_list.get_list(&name)?;
+            let num_rigid_bodies = count(
+                &rigid_body_set
+                    .get_object("RigidBodySetHeader")?
+                    .get("num")?,
+            )?;
             if num_rigid_bodies > 0 {
-                total_size += iter_size + size_t +
-                    num_rigid_bodies * rigidbodyparam_size;
+                add(&mut total_size, iter_size)?;
+                add(&mut total_size, size_t)?;
+                add_mul(&mut total_size, num_rigid_bodies, rigidbodyparam_size)?;
                 for j in 0..num_rigid_bodies {
-                    let rigid_body = rigid_body_set
-                        .lists
-                        .get(format!("RigidBody_{}", j))
-                        .unwrap();
-                    let num_shapes: usize = rigid_body
-                        .objects
-                        .get("RigidBodyParam")
-                        .unwrap()
-                        .get("shape_num")
-                        .unwrap_or(&I32(0))
-                        .as_int()
-                        .unwrap();
+                    let name = fmt_name(format_args!("RigidBody_{j}"))?;
+                    let rigid_body = rigid_body_set.get_list(&name)?;
+                    let rigid_body_param = rigid_body.get_object("RigidBodyParam")?;
+                    let num_shapes = match rigid_body_param.get("shape_num") {
+                        Some(param) => count(&param)?,
+                        None => 0,
+                    };
                     if num_shapes > 0 {
-                        total_size += iter_size + size_t +
-                            num_shapes * shapeparamobj_size;
+                        add(&mut total_size, iter_size)?;
+                        add(&mut total_size, size_t)?;
+                        add_mul(&mut total_size, num_shapes, shapeparamobj_size)?;
                         for k in 0..num_shapes {
-                            let num_vertices: usize = rigid_body
-                                .objects
-                                .get(format!("ShapeParam_{}", k))
-                                .unwrap()
-                                .get("vertex_num")
-                                .unwrap_or(&I32(0))
-                                .as_int()
-                                .unwrap();
+                            let name = fmt_name(format_args!("ShapeParam_{k}"))?;
+                            let shape_param = rigid_body.get_object(&name)?;
+                            let num_vertices = match shape_param.get("vertex_num") {
+                                Some(param) => count(&param)?,
+                                None => 0,
+                            };
                             if num_vertices > 0 {
-                                total_size += iter_size + size_t +
-                                    num_vertices * vertex_size;
+                                add(&mut total_size, iter_size)?;
+                                add(&mut total_size, size_t)?;
+                                add_mul(&mut total_size, num_vertices, vertex_size)?;
                             }
                         }
                     }
@@ -145,53 +135,41 @@ pub fn parse_size(bytes: &[u8], endian: Endian) -> Option<u32> {
         }
     }
 
-    if param_set_header.get("use_character_controller")
-        .unwrap()
+    if param_set_header
+        .get("use_character_controller")?
         .as_bool()
-        .unwrap() {
-        total_size += charactercontrollerparam_size;
-        let character_controller = param_set
-            .lists
-            .get("CharacterController")
-            .unwrap();
-        let num_forms: usize = character_controller
-            .objects
-            .get("CharacterControllerParam")
-            .unwrap()
-            .get("form_num")
-            .unwrap()
-            .as_int()
-            .unwrap();
+        .ok()?
+    {
+        add(&mut total_size, charactercontrollerparam_size)?;
+        let character_controller = param_set.get_list("CharacterController")?;
+        let num_forms = count(
+            &character_controller
+                .get_object("CharacterControllerParam")?
+                .get("form_num")?,
+        )?;
         if num_forms > 0 {
-            total_size += iter_size + size_t + num_forms * form_size;
+            add(&mut total_size, iter_size)?;
+            add(&mut total_size, size_t)?;
+            add_mul(&mut total_size, num_forms, form_size)?;
             for i in 0..num_forms {
-                let form = character_controller
-                    .lists
-                    .get(format!("Form_{}", i))
-                    .unwrap();
-                let num_shapes: usize = form
-                    .objects
-                    .get("FormHeader")
-                    .unwrap()
-                    .get("shape_num")
-                    .unwrap()
-                    .as_int()
-                    .unwrap();
+                let name = fmt_name(format_args!("Form_{i}"))?;
+                let form = character_controller.get_list(&name)?;
+                let num_shapes = count(&form.get_object("FormHeader")?.get("shape_num")?)?;
                 if num_shapes > 0 {
-                    total_size += iter_size + size_t +
-                        num_shapes * shapeparamobj_size;
+                    add(&mut total_size, iter_size)?;
+                    add(&mut total_size, size_t)?;
+                    add_mul(&mut total_size, num_shapes, shapeparamobj_size)?;
                     for j in 0..num_shapes {
-                        let num_vertices: usize = form
-                            .objects
-                            .get(format!("ShapeParam_{}", j))
-                            .unwrap()
-                            .get("vertex_num")
-                            .unwrap_or(&I32(0))
-                            .as_int()
-                            .unwrap();
+                        let name = fmt_name(format_args!("ShapeParam_{j}"))?;
+                        let shape_param = form.get_object(&name)?;
+                        let num_vertices = match shape_param.get("vertex_num") {
+                            Some(param) => count(&param)?,
+                            None => 0,
+                        };
                         if num_vertices > 0 {
-                            total_size += iter_size + size_t +
-                                num_vertices * vertex_size;
+                            add(&mut total_size, iter_size)?;
+                            add(&mut total_size, size_t)?;
+                            add_mul(&mut total_size, num_vertices, vertex_size)?;
                         }
                     }
                 }
@@ -199,72 +177,64 @@ pub fn parse_size(bytes: &[u8], endian: Endian) -> Option<u32> {
         }
     }
 
-    if param_set_header.get("use_contact_info").unwrap().as_bool().unwrap() {
-        total_size += contactinfoparam_size;
+    if param_set_header.get("use_contact_info")?.as_bool().ok()? {
+        add(&mut total_size, contactinfoparam_size)?;
         let rigid_contact_info_header = param_set
-            .lists
-            .get("RigidContactInfo")
-            .unwrap()
-            .objects
-            .get("RigidContactInfoHeader")
-            .unwrap();
-        let num_contact_point_info: usize = rigid_contact_info_header
-            .get("contact_point_info_num")
-            .unwrap()
-            .as_int()
-            .unwrap();
+            .get_list("RigidContactInfo")?
+            .get_object("RigidContactInfoHeader")?;
+        let num_contact_point_info =
+            count(&rigid_contact_info_header.get("contact_point_info_num")?)?;
         if num_contact_point_info > 0 {
-            total_size += iter_size + size_t +
-                num_contact_point_info * contactpointinfoparam_size;
+            add(&mut total_size, iter_size)?;
+            add(&mut total_size, size_t)?;
+            add_mul(
+                &mut total_size,
+                num_contact_point_info,
+                contactpointinfoparam_size,
+            )?;
         }
-        let num_collision_info: usize = rigid_contact_info_header
-            .get("collision_info_num")
-            .unwrap()
-            .as_int()
-            .unwrap();
+        let num_collision_info = count(&rigid_contact_info_header.get("collision_info_num")?)?;
         if num_collision_info > 0 {
-            total_size += iter_size + size_t +
-                num_collision_info * collisioninfoparam_size;
+            add(&mut total_size, iter_size)?;
+            add(&mut total_size, size_t)?;
+            add_mul(&mut total_size, num_collision_info, collisioninfoparam_size)?;
         }
     }
 
-    if param_set_header.get("use_support_bone").unwrap().as_bool().unwrap() {
-        total_size += supportboneparam_size;
+    if param_set_header.get("use_support_bone")?.as_bool().ok()? {
+        add(&mut total_size, supportboneparam_size)?;
     }
 
-    if param_set_header.get("use_ragdoll").unwrap().as_bool().unwrap() {
-        total_size += ragdollparam_size;
+    if param_set_header.get("use_ragdoll")?.as_bool().ok()? {
+        add(&mut total_size, ragdollparam_size)?;
     }
 
-    if param_set_header.get("use_cloth").unwrap().as_bool().unwrap() {
-        total_size += clothsetparam_size;
-        let num_cloth: usize = param_set
-            .lists
-            .get("Cloth")
-            .unwrap()
-            .objects
-            .get("ClothHeader")
-            .unwrap()
-            .get("cloth_num")
-            .unwrap()
-            .as_int()
-            .unwrap();
+    if param_set_header.get("use_cloth")?.as_bool().ok()? {
+        add(&mut total_size, clothsetparam_size)?;
+        let num_cloth = count(
+            &param_set
+                .get_list("Cloth")?
+                .get_object("ClothHeader")?
+                .get("cloth_num")?,
+        )?;
         if num_cloth > 0 {
-            total_size += iter_size + size_t +
-                num_cloth * clothparam_size;
+            add(&mut total_size, iter_size)?;
+            add(&mut total_size, size_t)?;
+            add_mul(&mut total_size, num_cloth, clothparam_size)?;
         }
     }
 
-    let num_edge_rigid_bodies: usize = param_set_header
-        .get("use_edge_rigid_body_num")
-        .unwrap()
-        .as_int()
-        .unwrap();
+    let num_edge_rigid_bodies = count(&param_set_header.get("use_edge_rigid_body_num")?)?;
     if num_edge_rigid_bodies > 0 {
-        total_size += edgerigidbodysetparam_size;
-        total_size += iter_size + size_t +
-            num_edge_rigid_bodies * edgerigidbodyparam_size;
+        add(&mut total_size, edgerigidbodysetparam_size)?;
+        add(&mut total_size, iter_size)?;
+        add(&mut total_size, size_t)?;
+        add_mul(
+            &mut total_size,
+            num_edge_rigid_bodies,
+            edgerigidbodyparam_size,
+        )?;
     }
 
-    Some(total_size as u32)
+    u32::try_from(total_size).ok()
 }
